@@ -6,7 +6,7 @@ Each arm is a Python interpreter with one zarrs-python build installed:
     ARMS="main=/venvs/main/bin/python two-stage=/venvs/two-stage/bin/python:16:16" \
         uv run run_benchmark_arms
 
-An optional `:READ:DECODE[:READ_AHEAD_BYTES]` suffix sets `codec_pipeline.read_workers`,
+An optional `:READ:DECODE[:READ_AHEAD_BYTES[:FD_CACHE]]` suffix sets `codec_pipeline.read_workers`,
 `codec_pipeline.decode_workers` and `codec_pipeline.read_ahead_bytes` for that arm (empty fields
 keep the default); a build without those settings ignores them.
 Repetitions are interleaved across arms (arm order shuffled per repetition) so a drifting
@@ -29,6 +29,9 @@ from zarr_benchmarks import clear_cache, time_args
 
 READ = "./src/zarr_benchmarks/zarrs_python_benchmark_read.py"
 ROUNDTRIP = "./src/zarr_benchmarks/zarrs_python_benchmark_roundtrip.py"
+CSR_READ = "./src/zarr_benchmarks/zarrs_python_benchmark_csr.py"
+CSR = "data/benchmark_csr.zarr"
+RANDOM_CSR = [("csr 512", ["--rows", "512"]), ("csr-slices 512", ["--rows", "512", "--slices"])]
 IMAGES = [
     "data/benchmark.zarr",
     "data/benchmark_compress.zarr",
@@ -49,7 +52,7 @@ def parse_arms(spec: str) -> list[tuple[str, str, dict[str, str]]]:
     for entry in spec.split():
         name, rest = entry.split("=", 1)
         python, *fields = rest.split(":")
-        names = ("ZARRS_READ_WORKERS", "ZARRS_DECODE_WORKERS", "ZARRS_READ_AHEAD_BYTES")
+        names = ("ZARRS_READ_WORKERS", "ZARRS_DECODE_WORKERS", "ZARRS_READ_AHEAD_BYTES", "ZARRS_FD_CACHE")
         env = {name: value for name, value in zip(names, fields) if value}
         arms.append((name, python, env))
     return arms
@@ -65,15 +68,19 @@ def cases() -> list[tuple[str, str, list[str]]]:
     out += [("roundtrip", image, []) for image in IMAGES]
     out += [(label, image, flags) for image in IMAGES for label, flags in RANDOM_3D]
     out += [(label, ROWS, flags) for label, flags in RANDOM_ROWS]
-    # CASES=random,unsorted keeps the cases whose label starts with one of these.
-    keep = [c for c in os.environ.get("CASES", "").split(",") if c]
-    return [c for c in out if not keep or c[0].split()[0] in keep]
+    out += [(label, CSR, flags) for label, flags in RANDOM_CSR]
+    # CASES=random,unsorted keeps the cases whose label starts with one of these;
+    # chunks@compress_shard also requires the image path to contain compress_shard.
+    keep = [c.partition("@") for c in os.environ.get("CASES", "").split(",") if c]
+    return [c for c in out if not keep or any(
+        c[0].split()[0] == word and image in c[1] for word, _, image in keep)]
 
 
 def run_once(python: str, env: dict[str, str], label: str, flags: list[str], image: str) -> dict:
     clear_cache(image)
     with tempfile.TemporaryDirectory(dir="data") as output:
-        args = [ROUNDTRIP, image, output] if label == "roundtrip" else [READ, *flags, image]
+        script = CSR_READ if label.startswith("csr") else READ
+        args = [ROUNDTRIP, image, output] if label == "roundtrip" else [script, *flags, image]
         p = subprocess.run(
             time_args() + [python, *args], capture_output=True, text=True, env={**os.environ, **env}
         )

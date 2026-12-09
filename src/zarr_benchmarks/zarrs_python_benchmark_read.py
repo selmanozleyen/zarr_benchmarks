@@ -29,7 +29,7 @@ zarr.config.set({
 # Two-stage builds size their read and decode pools from these; other builds ignore them.
 for key, var in (
     ("read_workers", "ZARRS_READ_WORKERS"),
-    ("decode_workers", "ZARRS_DECODE_WORKERS"),
+    ("decode_workers", "ZARRS_DECODE_WORKERS"), ("file_handle_cache_size", "ZARRS_FD_CACHE"),
     ("read_ahead_bytes", "ZARRS_READ_AHEAD_BYTES"),
 ):
     if os.environ.get(var):
@@ -129,7 +129,9 @@ async def main(path, concurrent_chunks, subchunks, read_all, random_k, unsorted,
     print(f"Decoded in {elapsed_ms:.2f}ms")
     # What was built, not what was asked for: pools are sized by the first read.
     pool_sizes = getattr(getattr(zarrs, "_internal", None), "pool_sizes", None)
-    print(f"pools: {pool_sizes() if pool_sizes else 'single pool'} zarrs {zarrs.__version__} fallbacks {fallbacks[0]}")
+    raw = getattr(getattr(zarrs, "_internal", None), "raw_path_stats", None)
+    extra = f" jobs(raw,chunk) {raw()}" if raw else ""
+    print(f"pools: {pool_sizes() if pool_sizes else 'single pool'} zarrs {zarrs.__version__} fallbacks {fallbacks[0]}{extra} fds {len(os.listdir('/dev/fd'))}")
 
 if __name__ == "__main__":
     asyncio.run(main())
