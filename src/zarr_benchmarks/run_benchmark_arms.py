@@ -36,6 +36,10 @@ IMAGES = [
 ]
 CONCURRENCY = [1, 2, 4, 8]
 ROWS = "data/benchmark_rows_shard.zarr"
+CSR = "data/benchmark_csr.zarr"
+# annbatch-style reads: sorted random rows as runs, one MultiBasicIndexer, one out.
+MULTI = [("multi-dense 8192", ROWS, ["--multi-dense", "8192"]), ("multi-dense 1024", ROWS, ["--multi-dense", "1024"]),
+         ("multi-csr 4096", CSR, ["--multi-csr", "4096"]), ("multi-csr 512", CSR, ["--multi-csr", "512"])]
 # Random access along axis 0: (label, flags) for the 3-D images, and for the 2-D rows image.
 RANDOM_3D = [("random 64", ["--random", "64"]), ("unsorted 64", ["--random", "64", "--unsorted"]),
              ("strided 16", ["--strided", "16"])]
@@ -62,9 +66,12 @@ def cases() -> list[tuple[str, str, list[str]]]:
             out.append((f"chunks c={c}", image, ["--concurrent_chunks", str(c)]))
     for c in CONCURRENCY:
         out.append((f"subchunks c={c}", IMAGES[2], ["--subchunks", "--concurrent_chunks", str(c)]))
-    out += [("roundtrip", image, []) for image in IMAGES]
+    # Roundtrips write, so they are opt-in: ROUNDTRIP=1.
+    if os.environ.get("ROUNDTRIP"):
+        out += [("roundtrip", image, []) for image in IMAGES]
     out += [(label, image, flags) for image in IMAGES for label, flags in RANDOM_3D]
     out += [(label, ROWS, flags) for label, flags in RANDOM_ROWS]
+    out += MULTI
     # CASES=random,unsorted keeps the cases whose label starts with one of these.
     keep = [c for c in os.environ.get("CASES", "").split(",") if c]
     return [c for c in out if not keep or c[0].split()[0] in keep]
