@@ -13,8 +13,13 @@ from zarr.storage import LocalStore, FsspecStore
 from zarr.core.indexing import BlockIndexer
 from zarr.core.buffer import default_buffer_prototype
 
-import zarrs
-zarr.config.set({
+try:
+    import zarrs
+except ImportError:  # a zarr-python arm: its own pipeline, configured as upstream's zarr_python script
+    zarrs = None
+    zarr.config.set({"async.concurrency": 10})
+if zarrs is not None:
+  zarr.config.set({
     "threading.num_workers": None,
     "array.write_empty_chunks": False,
     "codec_pipeline": {
@@ -153,7 +158,7 @@ async def main(path, concurrent_chunks, subchunks, read_all, random_k, unsorted,
         assert np.array_equal(out_indices[off:off + hi - lo], group["indices"][lo:hi]), "indices mismatch"
         print(f"Decoded in {elapsed_ms:.2f}ms")
         pool_sizes = getattr(getattr(zarrs, "_internal", None), "pool_sizes", None)
-        print(f"pools: {pool_sizes() if pool_sizes else 'single pool'} zarrs {zarrs.__version__} fallbacks {fallbacks[0]}" + _shard_jobs() + f" open_files {_open_store_files()}")
+        print(f"pools: {pool_sizes() if pool_sizes else 'single pool'} zarrs {getattr(zarrs, '__version__', 'none')} fallbacks {fallbacks[0]}" + _shard_jobs() + f" open_files {_open_store_files()}")
         return
 
     dataset = zarr.open(store=store, mode='r')
@@ -200,7 +205,7 @@ async def main(path, concurrent_chunks, subchunks, read_all, random_k, unsorted,
         assert np.array_equal(out[k], dataset[int(rows[k])]), "row mismatch"
         print(f"Decoded in {elapsed_ms:.2f}ms")
         pool_sizes = getattr(getattr(zarrs, "_internal", None), "pool_sizes", None)
-        print(f"pools: {pool_sizes() if pool_sizes else 'single pool'} zarrs {zarrs.__version__} fallbacks {fallbacks[0]}" + _shard_jobs() + f" open_files {_open_store_files()}")
+        print(f"pools: {pool_sizes() if pool_sizes else 'single pool'} zarrs {getattr(zarrs, '__version__', 'none')} fallbacks {fallbacks[0]}" + _shard_jobs() + f" open_files {_open_store_files()}")
         return
 
     start_time = timeit.default_timer()
@@ -229,7 +234,7 @@ async def main(path, concurrent_chunks, subchunks, read_all, random_k, unsorted,
     print(f"Decoded in {elapsed_ms:.2f}ms")
     # What was built, not what was asked for: pools are sized by the first read.
     pool_sizes = getattr(getattr(zarrs, "_internal", None), "pool_sizes", None)
-    print(f"pools: {pool_sizes() if pool_sizes else 'single pool'} zarrs {zarrs.__version__} fallbacks {fallbacks[0]}" + _shard_jobs() + f" open_files {_open_store_files()}")
+    print(f"pools: {pool_sizes() if pool_sizes else 'single pool'} zarrs {getattr(zarrs, '__version__', 'none')} fallbacks {fallbacks[0]}" + _shard_jobs() + f" open_files {_open_store_files()}")
 
 
 def _shard_jobs() -> str:
